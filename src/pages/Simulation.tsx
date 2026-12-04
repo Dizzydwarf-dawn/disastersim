@@ -139,7 +139,7 @@ export const Simulation: React.FC = () => {
               <button
                 type="button"
                 onClick={toggle3DModel}
-                title="Switch between interactive Floor 07 SVG Cutaway and clean 3D GLB Wireframe Twin"
+                title="Switch between Live 3D Office Crisis Sim (3d_office) and 2D Floor 07 SVG Cutaway"
                 className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[10px] uppercase tracking-wider cursor-pointer ${
                   enable3DModel
                     ? 'border-[#0a0a0a] bg-[#0a0a0a] text-[#cf8047] font-semibold'
@@ -147,7 +147,7 @@ export const Simulation: React.FC = () => {
                 }`}
               >
                 <Box className="h-3 w-3" aria-hidden="true" />
-                <span>{enable3DModel ? '3D GLB Twin: ON' : 'View 3D GLB Twin'}</span>
+                <span>{enable3DModel ? '3D Live Sim: ON' : '2D SVG Cutaway'}</span>
               </button>
             </div>
           </div>

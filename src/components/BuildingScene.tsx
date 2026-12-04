@@ -1,4 +1,4 @@
-import React, { Component, Suspense, lazy, useEffect, useState } from 'react';
+import React, { Component, Suspense, lazy } from 'react';
 import type {
   EnvironmentalConditions,
   InteractiveObject,
@@ -7,7 +7,7 @@ import type {
 } from '../types/simulation';
 import { OfficeFloorSVG } from '../assets/illustrations/OfficeFloorSVG';
 
-const LazyModel3DCanvas = lazy(() => import('./Model3DCanvas'));
+const LazyLiveCrisis3DCanvas = lazy(() => import('./LiveCrisis3DCanvas'));
 
 export interface BuildingSceneProps {
   location: SceneLocation;
@@ -59,17 +59,8 @@ export const BuildingScene: React.FC<BuildingSceneProps> = ({
   interactiveObjects,
   onSelectObject,
   calmMode,
-  enable3DModel = false,
-  modelPath = '/models/building.glb',
+  enable3DModel = true,
 }) => {
-  const [modelLoadFailed, setModelLoadFailed] = useState(false);
-
-  useEffect(() => {
-    if (enable3DModel) {
-      setModelLoadFailed(false);
-    }
-  }, [enable3DModel, modelPath]);
-
   const svgEnvironment = (
     <OfficeFloorSVG
       location={location}
@@ -84,23 +75,21 @@ export const BuildingScene: React.FC<BuildingSceneProps> = ({
     />
   );
 
-  if (enable3DModel && !modelLoadFailed) {
+  if (enable3DModel) {
     return (
-      <div className="relative h-full w-full overflow-hidden rounded-[1.25rem] border border-[#e6e5e2] bg-[#0a0a0a]">
+      <div className="relative h-full w-full overflow-hidden rounded-[1.25rem] border border-[#e6e5e2] bg-[#084a96]">
         <SceneErrorBoundary fallback={svgEnvironment}>
           <Suspense fallback={svgEnvironment}>
-            <LazyModel3DCanvas
-              modelPath={modelPath}
+            <LazyLiveCrisis3DCanvas
+              phase={scenarioState.phase}
               location={location}
               highlightedZone={highlightedZone}
+              conditions={conditions}
               calmMode={calmMode}
-              onLoadFailed={() => setModelLoadFailed(true)}
+              onSelectObject={onSelectObject}
             />
           </Suspense>
         </SceneErrorBoundary>
-        <div className="pointer-events-none absolute left-4 top-4 rounded-full border border-white/15 bg-[#0a0a0a]/80 px-3 py-1 text-[10px] font-telemetry uppercase tracking-wider text-[#cf8047]">
-          3D Architectural Wireframe · {location.replace(/_/g, ' ')}
-        </div>
       </div>
     );
   }

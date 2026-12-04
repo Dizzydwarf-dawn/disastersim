@@ -58,7 +58,7 @@ export function createInitialSimulationState(
     sessionHistory,
 
     accessibility,
-    enable3DModel: false,
+    enable3DModel: true,
   };
 }
 
