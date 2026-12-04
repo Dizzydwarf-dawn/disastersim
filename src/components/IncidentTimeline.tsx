@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Clock, AlertTriangle, CheckCircle2, MinusCircle, ChevronDown, ChevronUp } from 'lucide-react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { Clock, AlertTriangle, CheckCircle2, MinusCircle, ChevronDown } from 'lucide-react';
 import type { DecisionRecord } from '../types/simulation';
 import { THEME_LABELS } from '../engine/decisionEngine';
 
@@ -7,12 +8,14 @@ interface IncidentTimelineProps {
   decisions: DecisionRecord[];
   selectedDecisionId?: string | null;
   onSelectDecision?: (decisionId: string) => void;
+  calmMode?: boolean;
 }
 
 export const IncidentTimeline: React.FC<IncidentTimelineProps> = ({
   decisions,
   selectedDecisionId = null,
   onSelectDecision,
+  calmMode = false,
 }) => {
   const [collapsedIds, setCollapsedIds] = useState<Record<string, boolean>>({});
 
@@ -41,7 +44,11 @@ export const IncidentTimeline: React.FC<IncidentTimelineProps> = ({
           : 'border border-[#b15f2c]/40 bg-[#b15f2c]/10 text-[#b15f2c]';
 
         return (
-          <div key={decision.decisionId} className="relative flex gap-4">
+          <div
+            key={decision.decisionId}
+            id={`decision-${decision.decisionId}`}
+            className="relative flex gap-4"
+          >
             {/* Vertical Timeline Spine */}
             <div className="flex flex-col items-center">
               <button
@@ -101,11 +108,12 @@ export const IncidentTimeline: React.FC<IncidentTimelineProps> = ({
                     Latency: {decision.responseLatencySeconds.toFixed(1)}s
                     {decision.timedOut ? ' (Timed Out)' : ''}
                   </span>
-                  {isExpanded ? (
-                    <ChevronUp className="h-4 w-4 text-[#111111]/55" aria-hidden="true" />
-                  ) : (
-                    <ChevronDown className="h-4 w-4 text-[#111111]/55" aria-hidden="true" />
-                  )}
+                  <ChevronDown
+                    className={`h-4 w-4 text-[#111111]/55 transition-transform duration-200 ${
+                      isExpanded ? 'rotate-180' : ''
+                    }`}
+                    aria-hidden="true"
+                  />
                 </div>
               </button>
 
@@ -128,19 +136,33 @@ export const IncidentTimeline: React.FC<IncidentTimelineProps> = ({
                 </div>
               </div>
 
-              {isExpanded && (
-                <div className="mt-4 rounded-[0.875rem] bg-[#f1f0ee] p-3.5">
-                  <div className="text-[10px] font-telemetry uppercase tracking-[0.14em] text-[#b15f2c]">
-                    WHY IT MATTERED &amp; CONDITIONAL CONSEQUENCE
-                  </div>
-                  <p className="mt-1 text-xs leading-relaxed text-[#111111]/85">
-                    {decision.finalEducationalExplanation}
-                  </p>
-                  <p className="mt-1.5 text-xs italic text-[#111111]/65">
-                    Conditional Analysis: {decision.consequenceSummary}
-                  </p>
-                </div>
-              )}
+              <AnimatePresence initial={false}>
+                {isExpanded && (
+                  <motion.div
+                    initial={calmMode ? false : { opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={calmMode ? undefined : { opacity: 0, height: 0 }}
+                    transition={
+                      calmMode
+                        ? { duration: 0 }
+                        : { duration: 0.28, ease: [0.22, 1, 0.36, 1] }
+                    }
+                    className="overflow-hidden"
+                  >
+                    <div className="mt-4 rounded-[0.875rem] bg-[#f1f0ee] p-3.5">
+                      <div className="text-[10px] font-telemetry uppercase tracking-[0.14em] text-[#b15f2c]">
+                        WHY IT MATTERED &amp; CONDITIONAL CONSEQUENCE
+                      </div>
+                      <p className="mt-1 text-xs leading-relaxed text-[#111111]/85">
+                        {decision.finalEducationalExplanation}
+                      </p>
+                      <p className="mt-1.5 text-xs italic text-[#111111]/65">
+                        Conditional Analysis: {decision.consequenceSummary}
+                      </p>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
           </div>
         );

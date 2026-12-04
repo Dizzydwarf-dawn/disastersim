@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Eye, Box, CheckCircle2, Radio } from 'lucide-react';
 import { OFFICE_SCENARIO } from '../scenarios/officeScenario';
 import type { SceneLocation } from '../types/simulation';
@@ -158,44 +158,77 @@ export const Simulation: React.FC = () => {
           aria-label="Scenario Interaction Panel"
           className="flex flex-col gap-3 rounded-[1.25rem] border border-[#e6e5e2] bg-[#f1f0ee]/65 p-4 lg:col-span-5 xl:col-span-4 lg:min-h-0 lg:overflow-y-auto"
         >
-          {currentNode?.dialogue ? (
-            <motion.div
-              key={currentNode.dialogue.id}
-              initial={isMotionDisabled ? false : { opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={isMotionDisabled ? { duration: 0 } : { duration: 0.25 }}
-            >
-              <DialoguePanel dialogue={currentNode.dialogue} calmMode={isMotionDisabled} />
-            </motion.div>
-          ) : (
-            <div className="rounded-[1.25rem] bg-[#0a0a0a] px-4 py-3 text-white">
-              <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 text-[10px] font-telemetry uppercase tracking-[0.14em] text-[#cf8047]">
-                  <Eye className="h-3 w-3" aria-hidden="true" />
-                  SILENT OBSERVATION ACTIVE
-                </span>
-                <span className="font-telemetry text-[10px] text-white/55">AUDIO: MUTED</span>
-              </div>
-              <p className="mt-1 text-xs text-white/75">
-                No alarms or instructions have been issued. You are free to inspect the floor or
-                wait.
-              </p>
-            </div>
-          )}
+          <AnimatePresence mode="wait">
+            {currentNode?.dialogue ? (
+              <motion.div
+                key={currentNode.dialogue.id}
+                initial={isMotionDisabled ? false : { opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={isMotionDisabled ? undefined : { opacity: 0, y: -6 }}
+                transition={
+                  isMotionDisabled
+                    ? { duration: 0 }
+                    : { duration: 0.28, ease: [0.22, 1, 0.36, 1] }
+                }
+              >
+                <DialoguePanel dialogue={currentNode.dialogue} calmMode={isMotionDisabled} />
+              </motion.div>
+            ) : (
+              <motion.div
+                key="silence-notice"
+                initial={isMotionDisabled ? false : { opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={isMotionDisabled ? undefined : { opacity: 0, y: -6 }}
+                transition={
+                  isMotionDisabled
+                    ? { duration: 0 }
+                    : { duration: 0.25, ease: [0.22, 1, 0.36, 1] }
+                }
+                className="rounded-[1.25rem] bg-[#0a0a0a] px-4 py-3 text-white"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 text-[10px] font-telemetry uppercase tracking-[0.14em] text-[#cf8047]">
+                    <Eye className="h-3 w-3" aria-hidden="true" />
+                    SILENT OBSERVATION ACTIVE
+                  </span>
+                  <span className="font-telemetry text-[10px] text-white/55">AUDIO: MUTED</span>
+                </div>
+                <p className="mt-1 text-xs text-white/75">
+                  No alarms or instructions have been issued. You are free to inspect the floor or
+                  wait.
+                </p>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           <div className="flex-1">
-            <DecisionPanel
-              phase={phase}
-              situationBrief={currentNode?.situationBrief ?? ''}
-              options={currentNode?.options ?? []}
-              interactiveObjects={OFFICE_SCENARIO.interactiveObjects}
-              selectedObjectId={selectedObjectId}
-              inspectedObjectIds={inspectedObjectIds}
-              calmMode={isMotionDisabled}
-              onHoverZone={setHoveredZone}
-              onSelectObject={inspectObject}
-              onSelectDecision={selectDecision}
-            />
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={`${phase}-${currentNodeId ?? 'silence'}`}
+                initial={isMotionDisabled ? false : { opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={isMotionDisabled ? undefined : { opacity: 0, y: -6 }}
+                transition={
+                  isMotionDisabled
+                    ? { duration: 0 }
+                    : { duration: 0.26, ease: [0.22, 1, 0.36, 1] }
+                }
+                className="h-full"
+              >
+                <DecisionPanel
+                  phase={phase}
+                  situationBrief={currentNode?.situationBrief ?? ''}
+                  options={currentNode?.options ?? []}
+                  interactiveObjects={OFFICE_SCENARIO.interactiveObjects}
+                  selectedObjectId={selectedObjectId}
+                  inspectedObjectIds={inspectedObjectIds}
+                  calmMode={isMotionDisabled}
+                  onHoverZone={setHoveredZone}
+                  onSelectObject={inspectObject}
+                  onSelectDecision={selectDecision}
+                />
+              </motion.div>
+            </AnimatePresence>
           </div>
         </aside>
       </main>

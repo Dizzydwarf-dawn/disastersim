@@ -66,6 +66,13 @@ body {
   line-height: 1.5;
 }
 
+button,
+a {
+  transition-property: color, background-color, border-color, opacity, box-shadow, transform;
+  transition-duration: 220ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 .font-editorial {
   font-family: 'Onest', -apple-system, BlinkMacSystemFont, sans-serif;
   letter-spacing: -0.02em;

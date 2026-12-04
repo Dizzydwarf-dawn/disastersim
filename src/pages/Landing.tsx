@@ -133,9 +133,13 @@ export const Landing: React.FC = () => {
   const [selectedFloor, setSelectedFloor] = useState<FloorSpec>(TOWER_FLOORS[1]);
   const [clock, setClock] = useState(() => formatLiveClock(new Date()));
 
-  // Lenis scroll-driven telemetry state
-  const [scrollProgress, setScrollProgress] = useState(0);
-  const [scrollVelocity, setScrollVelocity] = useState(0);
+  // Lenis scroll-driven telemetry refs (zero React re-renders per scroll frame)
+  const scrollProgressRef = useRef(0);
+  const scrollVelocityRef = useRef(0);
+  const smoothedSkewRef = useRef(0);
+  const scrollPctSpanRef = useRef<HTMLSpanElement | null>(null);
+  const marqueeTrackRef = useRef<HTMLDivElement | null>(null);
+  const pillBandRef = useRef<HTMLUListElement | null>(null);
 
   const lenisRef = useRef<Lenis | null>(null);
 
@@ -175,30 +179,59 @@ export const Landing: React.FC = () => {
     };
   }, []);
 
-  // Lenis smooth scroll + velocity/progress listener (inspired by lenis.dev)
+  // Lenis smooth scroll + velocity/progress DOM loop (inspired by lenis.dev)
   useEffect(() => {
     window.scrollTo(0, 0);
+    scrollProgressRef.current = 0;
+    scrollVelocityRef.current = 0;
+    smoothedSkewRef.current = 0;
+    if (scrollPctSpanRef.current) scrollPctSpanRef.current.textContent = '000%';
+    if (marqueeTrackRef.current) marqueeTrackRef.current.style.transform = 'translate3d(0px, 0, 0)';
+    if (pillBandRef.current) pillBandRef.current.style.transform = 'skewY(0deg)';
+
     if (isMotionDisabled) {
-      setScrollProgress(0);
-      setScrollVelocity(0);
       return;
     }
 
     const lenis = new Lenis({
-      duration: 1.25,
-      easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
+      lerp: 0.075,
       smoothWheel: true,
+      wheelMultiplier: 0.95,
     });
     lenisRef.current = lenis;
 
     lenis.on('scroll', (e) => {
-      setScrollProgress(e.progress || 0);
-      setScrollVelocity(e.velocity || 0);
+      const progress = e.progress || 0;
+      const velocity = e.velocity || 0;
+      scrollProgressRef.current = progress;
+      scrollVelocityRef.current = velocity;
+      if (scrollPctSpanRef.current) {
+        const pct = Math.round(progress * 100)
+          .toString()
+          .padStart(3, '0');
+        scrollPctSpanRef.current.textContent = `${pct}%`;
+      }
+      if (marqueeTrackRef.current) {
+        marqueeTrackRef.current.style.transform = `translate3d(${-(progress * 280)}px, 0, 0)`;
+      }
     });
 
     let rafId = 0;
+    let lastMs = performance.now();
     const raf = (time: number) => {
+      const dt = Math.min(0.05, (time - lastMs) / 1000);
+      lastMs = time;
       lenis.raf(time);
+
+      // Frame-rate-independent damping for the 4-pill velocity skew band
+      const targetSkew = Math.max(-1.6, Math.min(1.6, scrollVelocityRef.current * 0.045));
+      const ease = 1 - Math.exp(-10 * dt);
+      smoothedSkewRef.current += (targetSkew - smoothedSkewRef.current) * ease;
+      if (pillBandRef.current) {
+        const skew = Math.abs(smoothedSkewRef.current) < 0.005 ? 0 : smoothedSkewRef.current;
+        pillBandRef.current.style.transform = `skewY(${skew.toFixed(3)}deg)`;
+      }
+
       rafId = requestAnimationFrame(raf);
     };
     rafId = requestAnimationFrame(raf);
@@ -288,10 +321,6 @@ export const Landing: React.FC = () => {
 
   const activeCarousel = HERO_CAROUSEL_ITEMS[cardIndex];
   const latestSession = sessionHistory[0] ?? null;
-  const pillSkewDeg = isMotionDisabled
-    ? 0
-    : Math.max(-1.6, Math.min(1.6, scrollVelocity * 0.045));
-  const marqueeOffsetPx = isMotionDisabled ? 0 : -(scrollProgress * 280);
 
   // Dynamic test-collected stats directly reflecting SimulationState / SessionSummary
   const collectedStats = [
@@ -337,9 +366,9 @@ export const Landing: React.FC = () => {
       : {
           initial: { opacity: 0, y },
           whileInView: { opacity: 1, y: 0 },
-          viewport: { once: true, amount: 0.2 },
+          viewport: { once: true, amount: 0.1 },
           transition: {
-            duration: 0.75,
+            duration: 0.72,
             delay: delayMs / 1000,
             ease: [0.22, 1, 0.36, 1] as const,
           },
@@ -459,11 +488,11 @@ export const Landing: React.FC = () => {
 
           <div className="flex items-center gap-2">
             <div className="hidden items-center gap-2.5 rounded-[0.875rem] border border-[#e6e5e2]/80 bg-white/70 px-3 py-2 text-xs text-[#111111]/70 backdrop-blur-md md:flex">
-              <span className="font-telemetry text-[10px] uppercase text-[#b15f2c]">
-                {Math.round(scrollProgress * 100)
-                  .toString()
-                  .padStart(3, '0')}
-                %
+              <span
+                ref={scrollPctSpanRef}
+                className="font-telemetry text-[10px] uppercase text-[#b15f2c]"
+              >
+                000%
               </span>
               <span className="text-[#111111]/30">•</span>
               <span className="min-w-[3.5rem] font-telemetry font-medium text-[#111111]">
@@ -502,8 +531,8 @@ export const Landing: React.FC = () => {
                 highlightFloor7
                 theme="light"
                 calmMode={isMotionDisabled}
-                scrollProgress={scrollProgress}
-                scrollVelocity={scrollVelocity}
+                scrollProgressRef={scrollProgressRef}
+                scrollVelocityRef={scrollVelocityRef}
               />
             </Suspense>
           </div>
@@ -734,8 +763,8 @@ export const Landing: React.FC = () => {
           className="overflow-hidden border-b border-[#e6e5e2] bg-[#f1f0ee] py-3"
         >
           <div
-            className="flex whitespace-nowrap font-telemetry text-xs uppercase tracking-[0.22em] text-[#111111]/55"
-            style={{ transform: `translate3d(${marqueeOffsetPx}px, 0, 0)` }}
+            ref={marqueeTrackRef}
+            className="flex whitespace-nowrap font-telemetry text-xs uppercase tracking-[0.22em] text-[#111111]/55 will-change-transform"
           >
             {Array.from({ length: 6 }).map((_, i) => (
               <span key={i} className="mr-10 inline-flex items-center gap-6">
@@ -825,11 +854,8 @@ export const Landing: React.FC = () => {
         {/* 4) CREATE BAND (4-PILL ROW WITH LENIS VELOCITY SKEW) */}
         <section className="bg-white">
           <ul
-            className="shell flex flex-col gap-3 px-5 py-10 sm:flex-row sm:gap-4 sm:px-8"
-            style={{
-              transform: `skewY(${pillSkewDeg}deg)`,
-              transition: isMotionDisabled ? 'none' : 'transform 120ms ease-out',
-            }}
+            ref={pillBandRef}
+            className="shell flex flex-col gap-3 px-5 py-10 will-change-transform sm:flex-row sm:gap-4 sm:px-8"
           >
             {[
               { label: 'Every', variant: 'light' },
@@ -898,8 +924,8 @@ export const Landing: React.FC = () => {
                     highlightFloor7
                     theme="dark"
                     calmMode={isMotionDisabled}
-                    scrollProgress={scrollProgress}
-                    scrollVelocity={scrollVelocity}
+                    scrollProgressRef={scrollProgressRef}
+                    scrollVelocityRef={scrollVelocityRef}
                     lazyMountWhenVisible
                   />
                 </Suspense>
@@ -1220,20 +1246,29 @@ export const Landing: React.FC = () => {
                     },
                   },
                 ].map((item, idx) => (
-                  <li key={item.label}>
+                  <motion.li
+                    key={item.label}
+                    initial={isMotionDisabled ? false : { opacity: 0, x: -16 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={
+                      isMotionDisabled
+                        ? { duration: 0 }
+                        : { duration: 0.35, delay: 0.06 + idx * 0.045, ease: [0.22, 1, 0.36, 1] }
+                    }
+                  >
                     <button
                       type="button"
                       onClick={item.action}
                       className="group flex w-full items-baseline gap-4 py-2 text-left text-4xl font-semibold tracking-[-0.02em] sm:text-6xl cursor-pointer"
                     >
-                      <span className="font-telemetry text-base font-normal text-white/30 group-hover:text-[#cf8047]">
+                      <span className="font-telemetry text-base font-normal text-white/30 transition-colors group-hover:text-[#cf8047]">
                         0{idx + 1}
                       </span>
-                      <span className="text-white/75 transition-colors duration-200 group-hover:text-white">
+                      <span className="text-white/75 transition-all duration-200 group-hover:translate-x-2 group-hover:text-white">
                         {item.label}
                       </span>
                     </button>
-                  </li>
+                  </motion.li>
                 ))}
               </ul>
             </nav>

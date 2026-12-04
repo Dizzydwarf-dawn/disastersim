@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import Lenis from 'lenis';
 import { motion } from 'framer-motion';
 import {
   ArrowLeft,
@@ -31,6 +32,43 @@ export const IncidentReport: React.FC = () => {
     decisionHistory[0]?.decisionId ?? null,
   );
   const [themeFilter, setThemeFilter] = useState<BehaviouralTheme | 'all'>('all');
+  const lenisRef = useRef<Lenis | null>(null);
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    if (isMotionDisabled) return;
+
+    const lenis = new Lenis({
+      lerp: 0.08,
+      smoothWheel: true,
+      wheelMultiplier: 0.95,
+    });
+    lenisRef.current = lenis;
+
+    let rafId = 0;
+    const raf = (time: number) => {
+      lenis.raf(time);
+      rafId = requestAnimationFrame(raf);
+    };
+    rafId = requestAnimationFrame(raf);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      lenis.destroy();
+      lenisRef.current = null;
+    };
+  }, [isMotionDisabled]);
+
+  const handleSelectDecisionFromMap = (decisionId: string) => {
+    setSelectedDecisionId(decisionId);
+    const el = document.getElementById(`decision-${decisionId}`);
+    if (!el) return;
+    if (lenisRef.current && !isMotionDisabled) {
+      lenisRef.current.scrollTo(el, { offset: -96, duration: 1.0 });
+    } else {
+      el.scrollIntoView({ behavior: isMotionDisabled ? 'auto' : 'smooth', block: 'center' });
+    }
+  };
 
   if (!assessment) {
     return null;
@@ -283,7 +321,7 @@ export const IncidentReport: React.FC = () => {
                 decisions={decisionHistory}
                 inactivityFailure={assessment.inactivityFailure}
                 selectedDecisionId={selectedDecisionId}
-                onSelectDecision={setSelectedDecisionId}
+                onSelectDecision={handleSelectDecisionFromMap}
               />
             </div>
 
@@ -291,6 +329,7 @@ export const IncidentReport: React.FC = () => {
               decisions={filteredDecisions}
               selectedDecisionId={selectedDecisionId}
               onSelectDecision={setSelectedDecisionId}
+              calmMode={isMotionDisabled}
             />
           </section>
 

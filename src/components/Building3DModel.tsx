@@ -13,6 +13,8 @@ export interface Building3DModelProps {
   calmMode: boolean;
   scrollProgress?: number;
   scrollVelocity?: number;
+  scrollProgressRef?: React.MutableRefObject<number>;
+  scrollVelocityRef?: React.MutableRefObject<number>;
   lazyMountWhenVisible?: boolean;
   onLoadFailed?: () => void;
   className?: string;
@@ -107,6 +109,8 @@ const ArchitecturalModelScene: React.FC<{
   calmMode: boolean;
   scrollProgress: number;
   scrollVelocity: number;
+  scrollProgressRef?: React.MutableRefObject<number>;
+  scrollVelocityRef?: React.MutableRefObject<number>;
   onLoadFailed?: () => void;
   pointerOffset: React.MutableRefObject<{ x: number; y: number }>;
 }> = ({
@@ -118,12 +122,19 @@ const ArchitecturalModelScene: React.FC<{
   calmMode,
   scrollProgress,
   scrollVelocity,
+  scrollProgressRef,
+  scrollVelocityRef,
   onLoadFailed,
   pointerOffset,
 }) => {
   const [meshes, setMeshes] = useState<ExtractedMesh[]>([]);
   const [centerOffset, setCenterOffset] = useState<THREE.Vector3>(() => new THREE.Vector3(0, 16, 0));
   const groupRef = useRef<THREE.Group>(null);
+  const smoothedPointer = useRef({ x: 0, y: 0 });
+  const targetLookVec = useRef(new THREE.Vector3());
+  const targetPosVec = useRef(new THREE.Vector3());
+  const currentLookVec = useRef(new THREE.Vector3(0, 0, 0));
+  const camInitialized = useRef(false);
 
   const proceduralData = useMemo(() => createBuildingData(), []);
 
@@ -187,16 +198,21 @@ const ArchitecturalModelScene: React.FC<{
       : FULL_CAMERA;
 
   useFrame((state, delta) => {
+    const dt = Math.min(delta, 0.05);
     const cam = state.camera;
-    const targetLook = new THREE.Vector3(...camPreset.target);
-    const targetPos = new THREE.Vector3(...camPreset.pos);
+    targetLookVec.current.set(camPreset.target[0], camPreset.target[1], camPreset.target[2]);
+    targetPosVec.current.set(camPreset.pos[0], camPreset.pos[1], camPreset.pos[2]);
 
-    if (calmMode) {
-      cam.position.copy(targetPos);
-      cam.lookAt(targetLook);
+    if (calmMode || !camInitialized.current) {
+      cam.position.copy(targetPosVec.current);
+      currentLookVec.current.copy(targetLookVec.current);
+      cam.lookAt(currentLookVec.current);
+      camInitialized.current = true;
     } else {
-      cam.position.lerp(targetPos, Math.min(1, delta * 4));
-      cam.lookAt(targetLook);
+      const camEase = 1 - Math.exp(-5.5 * dt);
+      cam.position.lerp(targetPosVec.current, camEase);
+      currentLookVec.current.lerp(targetLookVec.current, camEase);
+      cam.lookAt(currentLookVec.current);
     }
 
     if (!groupRef.current) return;
@@ -206,27 +222,44 @@ const ArchitecturalModelScene: React.FC<{
       return;
     }
 
+    smoothedPointer.current.x = THREE.MathUtils.damp(
+      smoothedPointer.current.x,
+      pointerOffset.current.x,
+      6.5,
+      dt,
+    );
+    smoothedPointer.current.y = THREE.MathUtils.damp(
+      smoothedPointer.current.y,
+      pointerOffset.current.y,
+      6.5,
+      dt,
+    );
+
     const elapsed = state.clock.getElapsedTime();
-    const scrollSpin = cameraZoom === 'full' ? scrollProgress * 0.72 : 0;
-    const velocityBoost = Math.max(-0.22, Math.min(0.22, scrollVelocity * 0.008));
+    const liveProgress = scrollProgressRef ? scrollProgressRef.current : scrollProgress;
+    const liveVelocity = scrollVelocityRef ? scrollVelocityRef.current : scrollVelocity;
+    const scrollSpin = cameraZoom === 'full' ? liveProgress * 0.72 : 0;
+    const velocityBoost = Math.max(-0.22, Math.min(0.22, liveVelocity * 0.008));
     const baseY = cameraZoom === 'wing' ? -0.32 : -0.62;
     const targetRotY =
       baseY +
       scrollSpin +
       velocityBoost +
       Math.sin(elapsed * 0.25) * 0.08 +
-      pointerOffset.current.x * 0.36;
-    const targetRotX = 0.06 + pointerOffset.current.y * 0.14;
+      smoothedPointer.current.x * 0.36;
+    const targetRotX = 0.06 + smoothedPointer.current.y * 0.14;
 
-    groupRef.current.rotation.y = THREE.MathUtils.lerp(
+    groupRef.current.rotation.y = THREE.MathUtils.damp(
       groupRef.current.rotation.y,
       targetRotY,
-      Math.min(1, delta * 3.8),
+      5.2,
+      dt,
     );
-    groupRef.current.rotation.x = THREE.MathUtils.lerp(
+    groupRef.current.rotation.x = THREE.MathUtils.damp(
       groupRef.current.rotation.x,
       targetRotX,
-      Math.min(1, delta * 3.8),
+      5.2,
+      dt,
     );
   });
 
@@ -351,6 +384,8 @@ export const Building3DModel: React.FC<Building3DModelProps> = ({
   calmMode,
   scrollProgress = 0,
   scrollVelocity = 0,
+  scrollProgressRef,
+  scrollVelocityRef,
   lazyMountWhenVisible = false,
   onLoadFailed,
   className = '',
@@ -425,6 +460,8 @@ export const Building3DModel: React.FC<Building3DModelProps> = ({
             calmMode={calmMode}
             scrollProgress={scrollProgress}
             scrollVelocity={scrollVelocity}
+            scrollProgressRef={scrollProgressRef}
+            scrollVelocityRef={scrollVelocityRef}
             onLoadFailed={onLoadFailed}
             pointerOffset={pointerOffset}
           />

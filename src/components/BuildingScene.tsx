@@ -1,4 +1,5 @@
 import React, { Component, Suspense, lazy } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import type {
   EnvironmentalConditions,
   InteractiveObject,
@@ -75,28 +76,48 @@ export const BuildingScene: React.FC<BuildingSceneProps> = ({
     />
   );
 
-  if (enable3DModel) {
-    return (
-      <div className="relative h-full w-full overflow-hidden rounded-[1.25rem] border border-[#e6e5e2] bg-[#084a96]">
-        <SceneErrorBoundary fallback={svgEnvironment}>
-          <Suspense fallback={svgEnvironment}>
-            <LazyLiveCrisis3DCanvas
-              phase={scenarioState.phase}
-              location={location}
-              highlightedZone={highlightedZone}
-              conditions={conditions}
-              calmMode={calmMode}
-              onSelectObject={onSelectObject}
-            />
-          </Suspense>
-        </SceneErrorBoundary>
-      </div>
-    );
-  }
-
   return (
-    <div className="relative h-full w-full overflow-hidden rounded-[1.25rem] border border-[#e6e5e2] bg-[#0a0a0a]">
-      {svgEnvironment}
+    <div
+      className={`relative h-full w-full overflow-hidden rounded-[1.25rem] border border-[#e6e5e2] ${
+        enable3DModel ? 'bg-[#084a96]' : 'bg-[#0a0a0a]'
+      }`}
+    >
+      <AnimatePresence mode="wait">
+        {enable3DModel ? (
+          <motion.div
+            key="scene-3d"
+            initial={calmMode ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={calmMode ? undefined : { opacity: 0 }}
+            transition={calmMode ? { duration: 0 } : { duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+            className="h-full w-full"
+          >
+            <SceneErrorBoundary fallback={svgEnvironment}>
+              <Suspense fallback={svgEnvironment}>
+                <LazyLiveCrisis3DCanvas
+                  phase={scenarioState.phase}
+                  location={location}
+                  highlightedZone={highlightedZone}
+                  conditions={conditions}
+                  calmMode={calmMode}
+                  onSelectObject={onSelectObject}
+                />
+              </Suspense>
+            </SceneErrorBoundary>
+          </motion.div>
+        ) : (
+          <motion.div
+            key="scene-2d"
+            initial={calmMode ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={calmMode ? undefined : { opacity: 0 }}
+            transition={calmMode ? { duration: 0 } : { duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+            className="h-full w-full"
+          >
+            {svgEnvironment}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

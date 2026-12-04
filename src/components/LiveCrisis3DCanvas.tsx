@@ -117,7 +117,10 @@ export const LiveCrisis3DCanvas: React.FC<LiveCrisis3DCanvasProps> = ({
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(BLUEPRINT_BG);
+    const targetBgColor = new THREE.Color(BLUEPRINT_BG);
+    const darkBgColor = new THREE.Color(DARK_CAD_BG);
+    const blueprintBgColor = new THREE.Color(BLUEPRINT_BG);
+    scene.background = targetBgColor.clone();
 
     const camera = new THREE.PerspectiveCamera(34, width / height, 0.5, 500);
     camera.position.set(...CAMERA_PRESETS.iso.pos);
@@ -125,16 +128,32 @@ export const LiveCrisis3DCanvas: React.FC<LiveCrisis3DCanvasProps> = ({
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.target.set(...CAMERA_PRESETS.iso.target);
     controls.enableDamping = true;
-    controls.dampingFactor = 0.08;
+    controls.dampingFactor = 0.06;
+    controls.rotateSpeed = 0.72;
+    controls.zoomSpeed = 0.85;
+    controls.panSpeed = 0.75;
     controls.maxDistance = 190;
     controls.minDistance = 12;
     controls.update();
 
+    let camTransition: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;
+    const cancelCamTransition = () => {
+      camTransition = null;
+    };
+    controls.addEventListener('start', cancelCamTransition);
+
     cameraPresetFnRef.current = (presetKey) => {
       const preset = CAMERA_PRESETS[presetKey];
-      camera.position.set(preset.pos[0], preset.pos[1], preset.pos[2]);
-      controls.target.set(preset.target[0], preset.target[1], preset.target[2]);
-      controls.update();
+      const nextPos = new THREE.Vector3(preset.pos[0], preset.pos[1], preset.pos[2]);
+      const nextTarget = new THREE.Vector3(preset.target[0], preset.target[1], preset.target[2]);
+      if (calmModeRef.current) {
+        camTransition = null;
+        camera.position.copy(nextPos);
+        controls.target.copy(nextTarget);
+        controls.update();
+      } else {
+        camTransition = { pos: nextPos, target: nextTarget };
+      }
     };
 
     const buildingData = createBuildingData();
@@ -457,10 +476,29 @@ export const LiveCrisis3DCanvas: React.FC<LiveCrisis3DCanvasProps> = ({
       const dt = Math.min((now - lastTime) / 1000, 0.08);
       lastTime = now;
 
-      scene.background = new THREE.Color(
-        styleRef.current === 'dark' ? DARK_CAD_BG : BLUEPRINT_BG,
-      );
+      const wantedBg = styleRef.current === 'dark' ? darkBgColor : blueprintBgColor;
+      if (scene.background instanceof THREE.Color) {
+        if (calmModeRef.current) {
+          scene.background.copy(wantedBg);
+        } else {
+          scene.background.lerp(wantedBg, 1 - Math.exp(-8 * dt));
+        }
+      }
       floorSlicePlane.visible = floorFilterRef.current === 7 || phaseRef.current !== 'SILENCE';
+
+      if (camTransition) {
+        const camAlpha = 1 - Math.exp(-6.5 * dt);
+        camera.position.lerp(camTransition.pos, camAlpha);
+        controls.target.lerp(camTransition.target, camAlpha);
+        if (
+          camera.position.distanceTo(camTransition.pos) < 0.08 &&
+          controls.target.distanceTo(camTransition.target) < 0.08
+        ) {
+          camera.position.copy(camTransition.pos);
+          controls.target.copy(camTransition.target);
+          camTransition = null;
+        }
+      }
 
       simCtrl.step(dt);
       syncSpaces();
@@ -523,6 +561,7 @@ export const LiveCrisis3DCanvas: React.FC<LiveCrisis3DCanvasProps> = ({
       renderer.domElement.removeEventListener('pointermove', handlePointerMove);
       renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
       renderer.domElement.removeEventListener('pointerup', handlePointerUp);
+      controls.removeEventListener('start', cancelCamTransition);
       controls.dispose();
       circleTexture.dispose();
       particleGeom.dispose();
