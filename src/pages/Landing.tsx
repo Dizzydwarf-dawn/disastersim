@@ -21,9 +21,9 @@ import { useCalmMode } from '../hooks/useCalmMode';
 const LazyBuilding3DModel = lazy(() => import('../components/Building3DModel'));
 
 const HERO_CAROUSEL_ITEMS = [
-  { caption: '01 · Observation', title: '15s silent response.' },
-  { caption: '02 · Bias Check', title: 'Question authority.' },
-  { caption: '03 · Debrief', title: 'Delayed reconstruction.' },
+  { caption: '01 · Measured', title: 'Initial 0–15s latency.' },
+  { caption: '02 · Measured', title: 'Authority compliance.' },
+  { caption: '03 · Measured', title: 'Egress & door protocol.' },
 ];
 
 const SECTOR_SYSTEMS = [
@@ -75,38 +75,32 @@ const WING_CARDS = [
   },
 ];
 
-const BEHAVIOURAL_ROWS = [
+// Strictly aligned with what the test actually collects and evaluates in SimulationState & assessmentEngine.ts
+const EVALUATION_ROWS = [
   {
     num: '01',
-    title: 'Fifteen-Second Silence',
+    title: 'Initial Response Latency (0–15s)',
     description:
-      'Unprompted observation window with zero audio or tutorial popups. Inaction marks the run unsuccessful.',
+      'Collects exact seconds before your first check during the 15s Silence and flags passive inactivity.',
   },
   {
     num: '02',
-    title: 'Bystander Effect',
+    title: 'Safety Instruments Inspected',
     description:
-      'Calm coworkers at adjacent monitors test whether you verify anomalies independently.',
+      'Logs which Floor 07 controls (Safety Notice, Air Telemetry, Intercom, Stairwell B) you verified.',
   },
   {
     num: '03',
-    title: 'Authority Bias',
+    title: 'Authority-Bias Compliance',
     description:
-      'Composed, unverified leadership reassurance competes directly with posted safety procedures.',
+      'Records whether unverified reassurance from Arthur Vance was accepted or cross-checked independently.',
   },
   {
     num: '04',
-    title: 'Normalcy & Conformity',
+    title: 'Egress Choices & Step Latency',
     description:
-      'Ambiguous electrical odors and group elevator habits expose pre-movement delay triggers.',
+      'Tracks response time per node, timeout fallbacks, elevator vs stairwell pathing, and fire-door latching.',
   },
-];
-
-const STATS_ITEMS = [
-  { value: 15, suffix: 's', label: 'Silent observation window' },
-  { value: 6, suffix: '', label: 'Behavioural themes mapped' },
-  { value: 4, suffix: '', label: 'Inspectable floor instruments' },
-  { value: 0, suffix: '', label: 'Premature right/wrong flashes' },
 ];
 
 function formatLiveClock(date: Date): { time: string; dateStr: string } {
@@ -128,22 +122,22 @@ export const Landing: React.FC = () => {
   const sessionHistory = useSimulationStore((s) => s.sessionHistory);
   const { calmMode, isMotionDisabled, toggleCalmMode } = useCalmMode();
 
-  // Loader state (000 -> 100 over 1300ms easeInOutCubic; bypassed immediately if Calm Mode is ON)
   const [loaderProgress, setLoaderProgress] = useState<number>(isMotionDisabled ? 100 : 0);
   const [loaderExiting, setLoaderExiting] = useState(false);
   const [loaderMounted, setLoaderMounted] = useState(!isMotionDisabled);
   const [ready, setReady] = useState(isMotionDisabled);
 
-  // Interactive UI states
   const [menuOpen, setMenuOpen] = useState(false);
   const [cardIndex, setCardIndex] = useState(0);
   const [activeWingMesh, setActiveWingMesh] = useState<string>('Central_Spine');
   const [selectedFloor, setSelectedFloor] = useState<FloorSpec>(TOWER_FLOORS[1]);
   const [clock, setClock] = useState(() => formatLiveClock(new Date()));
-  const [statsProgress, setStatsProgress] = useState(isMotionDisabled ? 1 : 0);
+
+  // Lenis scroll-driven telemetry state
+  const [scrollProgress, setScrollProgress] = useState(0);
+  const [scrollVelocity, setScrollVelocity] = useState(0);
 
   const lenisRef = useRef<Lenis | null>(null);
-  const statsRef = useRef<HTMLElement | null>(null);
 
   const stopScroll = () => {
     lenisRef.current?.stop();
@@ -159,7 +153,6 @@ export const Landing: React.FC = () => {
     lenisRef.current?.start();
   };
 
-  // Adaptive grid scale-up above 1920px (mirrors Lumora AdaptiveGrid)
   useEffect(() => {
     function applyAdaptiveGrid() {
       const FONT_BASE = 16;
@@ -182,15 +175,27 @@ export const Landing: React.FC = () => {
     };
   }, []);
 
-  // Lenis smooth scroll initialization
+  // Lenis smooth scroll + velocity/progress listener (inspired by lenis.dev)
   useEffect(() => {
     window.scrollTo(0, 0);
     if (isMotionDisabled) {
+      setScrollProgress(0);
+      setScrollVelocity(0);
       return;
     }
 
-    const lenis = new Lenis({ smoothWheel: true });
+    const lenis = new Lenis({
+      duration: 1.25,
+      easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
+      smoothWheel: true,
+    });
     lenisRef.current = lenis;
+
+    lenis.on('scroll', (e) => {
+      setScrollProgress(e.progress || 0);
+      setScrollVelocity(e.velocity || 0);
+    });
+
     let rafId = 0;
     const raf = (time: number) => {
       lenis.raf(time);
@@ -206,7 +211,7 @@ export const Landing: React.FC = () => {
     };
   }, [isMotionDisabled]);
 
-  // Intro PageLoader 000 -> 100 animation
+  // Intro PageLoader 000 -> 100
   useEffect(() => {
     if (isMotionDisabled) {
       setLoaderMounted(false);
@@ -241,7 +246,6 @@ export const Landing: React.FC = () => {
     return () => cancelAnimationFrame(rafId);
   }, [isMotionDisabled]);
 
-  // Live clock (updates every 1s)
   useEffect(() => {
     const id = window.setInterval(() => {
       setClock(formatLiveClock(new Date()));
@@ -249,7 +253,6 @@ export const Landing: React.FC = () => {
     return () => window.clearInterval(id);
   }, []);
 
-  // NavMenu scroll lock & Escape handler
   useEffect(() => {
     if (!menuOpen) return;
     stopScroll();
@@ -266,31 +269,6 @@ export const Landing: React.FC = () => {
     };
   }, [menuOpen]);
 
-  // Stats count-up scroll progress trigger
-  useEffect(() => {
-    if (isMotionDisabled) {
-      setStatsProgress(1);
-      return;
-    }
-    let lastCheck = 0;
-    const updateStats = () => {
-      const now = performance.now();
-      if (now - lastCheck < 30) return;
-      lastCheck = now;
-      const el = statsRef.current;
-      if (!el) return;
-      const rect = el.getBoundingClientRect();
-      const vh = window.innerHeight;
-      const start = vh;
-      const end = vh * 0.5 - rect.height * 0.5;
-      const raw = (start - rect.top) / Math.max(1, start - end);
-      setStatsProgress(Math.min(1, Math.max(0, raw)));
-    };
-    updateStats();
-    window.addEventListener('scroll', updateStats, { passive: true });
-    return () => window.removeEventListener('scroll', updateStats);
-  }, [isMotionDisabled]);
-
   const scrollToSection = (id: string) => {
     const target = document.getElementById(id);
     if (!target) return;
@@ -299,13 +277,59 @@ export const Landing: React.FC = () => {
       startScroll();
     }
     window.setTimeout(() => {
-      const top = target.getBoundingClientRect().top + window.pageYOffset;
-      window.scrollTo({ top, behavior: isMotionDisabled ? 'auto' : 'smooth' });
+      if (lenisRef.current && !isMotionDisabled) {
+        lenisRef.current.scrollTo(target, { duration: 1.3 });
+      } else {
+        const top = target.getBoundingClientRect().top + window.pageYOffset;
+        window.scrollTo({ top, behavior: isMotionDisabled ? 'auto' : 'smooth' });
+      }
     }, 50);
   };
 
   const activeCarousel = HERO_CAROUSEL_ITEMS[cardIndex];
   const latestSession = sessionHistory[0] ?? null;
+  const pillSkewDeg = isMotionDisabled
+    ? 0
+    : Math.max(-1.6, Math.min(1.6, scrollVelocity * 0.045));
+  const marqueeOffsetPx = isMotionDisabled ? 0 : -(scrollProgress * 280);
+
+  // Dynamic test-collected stats directly reflecting SimulationState / SessionSummary
+  const collectedStats = [
+    {
+      value: latestSession
+        ? latestSession.initialResponseLatencySeconds !== null
+          ? `${latestSession.initialResponseLatencySeconds.toFixed(1)}s`
+          : '15.0s'
+        : '0–15s',
+      label: latestSession
+        ? 'Latest run initial response latency'
+        : 'Measured initial latency window',
+    },
+    {
+      value: latestSession
+        ? `${latestSession.proactiveActionsCount}/${latestSession.decisionsCount}`
+        : `${sessionHistory.length}`,
+      label: latestSession
+        ? 'Latest proactive vs logged decisions'
+        : 'Completed local test runs stored',
+    },
+    {
+      value: latestSession ? `${latestSession.inspectedObjectsCount}/4` : '4',
+      label: latestSession
+        ? 'Floor instruments inspected in last run'
+        : 'Trackable Floor 07 safety checks',
+    },
+    {
+      value: latestSession
+        ? latestSession.authorityBiasDetected
+          ? 'COMPLIED'
+          : 'RESISTED'
+        : 'TRACKED',
+      label: latestSession
+        ? 'Latest Arthur Vance authority bias test'
+        : 'Authority-bias compliance state',
+    },
+  ];
 
   const reveal = (delayMs = 0, y = 24) =>
     isMotionDisabled
@@ -323,7 +347,6 @@ export const Landing: React.FC = () => {
 
   return (
     <div className="relative min-h-screen bg-[#ffffff] text-[#111111]">
-      {/* Skip Link */}
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[130] focus:rounded-[0.875rem] focus:bg-[#0a0a0a] focus:px-4 focus:py-2 focus:text-sm focus:text-white"
@@ -384,28 +407,29 @@ export const Landing: React.FC = () => {
             ? { duration: 0 }
             : { duration: 0.7, delay: 0.15, ease: [0.22, 1, 0.36, 1] }
         }
-        className="absolute inset-x-0 top-0 z-50"
+        className="fixed inset-x-0 top-0 z-50"
       >
-        <div className="shell flex items-center justify-between gap-6 px-5 py-5 sm:px-8 sm:py-6">
-          {/* Brand Button */}
+        <div className="shell flex items-center justify-between gap-6 px-5 py-4 sm:px-8 sm:py-5">
           <motion.button
             type="button"
             onClick={() => scrollToSection('home')}
             whileHover={isMotionDisabled ? undefined : { scale: 1.04 }}
             transition={{ type: 'spring', stiffness: 320, damping: 18 }}
-            className="flex items-center gap-2 text-lg font-semibold tracking-[-0.01em] text-[#111111] cursor-pointer"
+            className="flex items-center gap-2 rounded-[0.875rem] bg-white/70 px-3 py-1.5 text-lg font-semibold tracking-[-0.01em] text-[#111111] backdrop-blur-md ring-1 ring-[#e6e5e2]/80 cursor-pointer"
           >
             <LogoMark className="h-5 w-5 text-[#b15f2c]" />
             <span>AFTERMATH</span>
           </motion.button>
 
-          {/* Primary Nav */}
-          <nav aria-label="Primary navigation" className="hidden lg:block">
-            <ul className="flex items-center gap-8 text-sm font-medium">
+          <nav
+            aria-label="Primary navigation"
+            className="hidden rounded-full border border-[#e6e5e2]/80 bg-white/70 px-6 py-2 backdrop-blur-md lg:block"
+          >
+            <ul className="flex items-center gap-7 text-sm font-medium">
               {[
                 { label: 'Overview', id: 'home', current: true },
                 { label: '3D Twin', id: 'architecture' },
-                { label: 'Protocol', id: 'protocol', caret: true },
+                { label: 'Evaluation', id: 'protocol', caret: true },
                 { label: 'Premise', id: 'about' },
                 { label: 'Elevation', id: 'elevation' },
               ].map((item) => (
@@ -433,15 +457,18 @@ export const Landing: React.FC = () => {
             </ul>
           </nav>
 
-          {/* Right Clock Chip + Calm Mode + Menu */}
-          <div className="flex items-center gap-2.5">
-            <div className="hidden items-center gap-3 rounded-[0.875rem] border border-[#e6e5e2]/80 bg-white/45 px-3 py-2 text-xs text-[#111111]/70 backdrop-blur-sm md:flex">
-              <span className="text-[#111111]/45">Local time</span>
+          <div className="flex items-center gap-2">
+            <div className="hidden items-center gap-2.5 rounded-[0.875rem] border border-[#e6e5e2]/80 bg-white/70 px-3 py-2 text-xs text-[#111111]/70 backdrop-blur-md md:flex">
+              <span className="font-telemetry text-[10px] uppercase text-[#b15f2c]">
+                {Math.round(scrollProgress * 100)
+                  .toString()
+                  .padStart(3, '0')}
+                %
+              </span>
+              <span className="text-[#111111]/30">•</span>
               <span className="min-w-[3.5rem] font-telemetry font-medium text-[#111111]">
                 {clock.time}
               </span>
-              <span className="text-[#111111]/30">•</span>
-              <span className="font-medium">{clock.dateStr}</span>
             </div>
 
             <CalmModeToggle calmMode={calmMode} onToggle={toggleCalmMode} compact />
@@ -450,7 +477,7 @@ export const Landing: React.FC = () => {
               type="button"
               onClick={() => setMenuOpen(true)}
               aria-label="Open navigation menu"
-              className="rounded-[0.875rem] border border-[#e6e5e2]/80 bg-white/45 backdrop-blur-sm hover:bg-white/75 cursor-pointer"
+              className="rounded-[0.875rem] border border-[#e6e5e2]/80 bg-white/70 backdrop-blur-md hover:bg-white cursor-pointer"
             >
               <span className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium uppercase tracking-wider">
                 <Menu className="h-3.5 w-3.5" aria-hidden="true" />
@@ -462,13 +489,12 @@ export const Landing: React.FC = () => {
       </motion.header>
 
       <main id="main">
-        {/* 2) HERO (#home) — CLEAN 3D ARCHITECTURAL WIREFRAME BACKDROP */}
+        {/* 2) HERO (#home) — CLEAN 3D ARCHITECTURAL MODEL SCRUBBED BY LENIS */}
         <section
           id="home"
           className="relative isolate overflow-hidden rounded-b-[2rem] bg-gradient-to-b from-[#ecebe9] to-[#c9c9c9]"
         >
-          {/* Full-Bleed Clean 3D Building Wireframe Model */}
-          <div className="absolute inset-0 z-0 opacity-90">
+          <div className="absolute inset-0 z-0 opacity-95">
             <Suspense fallback={null}>
               <LazyBuilding3DModel
                 modelPath="/models/building.glb"
@@ -476,17 +502,17 @@ export const Landing: React.FC = () => {
                 highlightFloor7
                 theme="light"
                 calmMode={isMotionDisabled}
+                scrollProgress={scrollProgress}
+                scrollVelocity={scrollVelocity}
               />
             </Suspense>
           </div>
 
-          {/* Legibility Vignette */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 z-[1] bg-gradient-to-b from-white/55 via-white/15 to-white/60"
           />
 
-          {/* Giant Brand Watermark */}
           <motion.div
             aria-hidden="true"
             initial={isMotionDisabled ? false : { opacity: 0, y: 20 }}
@@ -501,9 +527,7 @@ export const Landing: React.FC = () => {
             AFTERMATH
           </motion.div>
 
-          {/* Hero Content Grid */}
           <div className="shell relative z-20 flex flex-col gap-8 px-5 pb-16 pt-28 sm:px-8 lg:grid lg:min-h-[96vh] lg:grid-cols-12 lg:gap-10 lg:px-8 lg:pb-24 lg:pt-36">
-            {/* Left Column */}
             <div className="flex flex-col justify-center gap-7 lg:col-span-7">
               <motion.div
                 initial={isMotionDisabled ? false : { opacity: 0, y: 10 }}
@@ -548,7 +572,7 @@ export const Landing: React.FC = () => {
                   ))}
                 </span>
                 <span className="text-sm font-medium text-[#111111]/75">
-                  6 behavioural themes · Delayed Incident Report
+                  Refined 3D Office Twin · Delayed Incident Report
                 </span>
               </motion.div>
 
@@ -575,12 +599,11 @@ export const Landing: React.FC = () => {
                   calmMode={isMotionDisabled}
                   className="bg-white/60 backdrop-blur-sm"
                 >
-                  Explore 3D Tower
+                  Explore 3D Wings
                 </PillButton>
               </motion.div>
             </div>
 
-            {/* Right Column: HeroCard Carousel + Sector Systems */}
             <div className="flex flex-col items-start justify-end gap-8 lg:col-span-5 lg:items-end">
               <motion.div
                 initial={isMotionDisabled ? false : { opacity: 0, y: 16, scale: 0.96 }}
@@ -596,7 +619,7 @@ export const Landing: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setCardIndex((i) => (i + 1) % HERO_CAROUSEL_ITEMS.length)}
-                    aria-label="Cycle simulation phase preview"
+                    aria-label="Cycle measured telemetry preview"
                     className="grid aspect-square w-24 shrink-0 place-items-center rounded-[0.875rem] bg-[#0a0a0a] text-3xl text-white cursor-pointer"
                   >
                     <LogoMark className="h-8 w-8 text-[#cf8047]" />
@@ -606,7 +629,7 @@ export const Landing: React.FC = () => {
                     <div className="relative min-h-[3.25rem] overflow-hidden">
                       <AnimatePresence mode="wait">
                         <motion.div
-                          key={activeCarousel.caption}
+                          key={activeCarousel.title}
                           initial={isMotionDisabled ? false : { opacity: 0, y: 12 }}
                           animate={{ opacity: 1, y: 0 }}
                           exit={isMotionDisabled ? undefined : { opacity: 0, y: -12 }}
@@ -626,7 +649,7 @@ export const Landing: React.FC = () => {
                       <div className="flex items-center gap-1">
                         {HERO_CAROUSEL_ITEMS.map((item, idx) => (
                           <span
-                            key={item.caption}
+                            key={item.title}
                             className={`h-1 rounded-full transition-all duration-300 ${
                               idx === cardIndex
                                 ? 'w-4 bg-[#111111]/70'
@@ -638,7 +661,7 @@ export const Landing: React.FC = () => {
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
-                          aria-label="Previous phase"
+                          aria-label="Previous metric"
                           onClick={() =>
                             setCardIndex(
                               (i) => (i - 1 + HERO_CAROUSEL_ITEMS.length) % HERO_CAROUSEL_ITEMS.length,
@@ -650,7 +673,7 @@ export const Landing: React.FC = () => {
                         </button>
                         <button
                           type="button"
-                          aria-label="Next phase"
+                          aria-label="Next metric"
                           onClick={() => setCardIndex((i) => (i + 1) % HERO_CAROUSEL_ITEMS.length)}
                           className="grid h-7 w-7 place-items-center rounded-full bg-white text-[#111111]/70 ring-1 ring-[#e6e5e2] hover:text-[#111111] cursor-pointer"
                         >
@@ -662,7 +685,6 @@ export const Landing: React.FC = () => {
                 </div>
               </motion.div>
 
-              {/* Sector Systems Grid (Lumora Partners layout) */}
               <motion.div
                 initial={isMotionDisabled ? false : { opacity: 0, y: 14 }}
                 animate={ready ? { opacity: 1, y: 0 } : { opacity: 0, y: 14 }}
@@ -687,7 +709,6 @@ export const Landing: React.FC = () => {
             </div>
           </div>
 
-          {/* Bottom Status Bar */}
           <motion.div
             initial={isMotionDisabled ? false : { opacity: 0 }}
             animate={ready ? { opacity: 1 } : { opacity: 0 }}
@@ -707,10 +728,33 @@ export const Landing: React.FC = () => {
           </motion.div>
         </section>
 
+        {/* LENIS SCROLL-VELOCITY TICKER RIBBON */}
+        <div
+          aria-hidden="true"
+          className="overflow-hidden border-b border-[#e6e5e2] bg-[#f1f0ee] py-3"
+        >
+          <div
+            className="flex whitespace-nowrap font-telemetry text-xs uppercase tracking-[0.22em] text-[#111111]/55"
+            style={{ transform: `translate3d(${marqueeOffsetPx}px, 0, 0)` }}
+          >
+            {Array.from({ length: 6 }).map((_, i) => (
+              <span key={i} className="mr-10 inline-flex items-center gap-6">
+                <span>15-SECOND SILENCE</span>
+                <span className="text-[#b15f2c]">●</span>
+                <span>LATENCY LOGGED</span>
+                <span className="text-[#b15f2c]">●</span>
+                <span>AUTHORITY BIAS CHECK</span>
+                <span className="text-[#b15f2c]">●</span>
+                <span>PRESSURIZED STAIRWELL B</span>
+                <span className="text-[#b15f2c]">●</span>
+              </span>
+            ))}
+          </div>
+        </div>
+
         {/* 3) ABOUT / PREMISE (#about) */}
         <section id="about" className="bg-white">
           <div className="shell grid grid-cols-1 items-center gap-12 px-5 py-20 sm:px-8 lg:grid-cols-2 lg:py-28">
-            {/* Left Globe Block */}
             <div className="relative flex min-h-[14rem] flex-col justify-between lg:min-h-[20rem]">
               <Globe
                 aria-hidden="true"
@@ -724,12 +768,12 @@ export const Landing: React.FC = () => {
               >
                 <Globe className="h-6 w-6 shrink-0 text-[#111111]" strokeWidth={1.4} aria-hidden="true" />
                 <span className="max-w-[16rem]">
-                  Every second. Every decision. Every consequence—evaluated locally with zero audio shock.
+                  Every second. Every decision. Every consequence—evaluated locally from your actual
+                  test inputs.
                 </span>
               </motion.div>
             </div>
 
-            {/* Right Statement */}
             <div className="flex flex-col gap-10">
               <motion.h2
                 {...reveal(80, 24)}
@@ -737,7 +781,8 @@ export const Landing: React.FC = () => {
               >
                 Your decisions reveal how you respond to{' '}
                 <span className="text-[#8d8d8d]">
-                  uncertainty, authority, and responsibility—starting with fifteen seconds of unprompted silence.
+                  uncertainty, authority, and responsibility—starting with fifteen seconds of
+                  unprompted silence.
                 </span>
               </motion.h2>
 
@@ -770,27 +815,29 @@ export const Landing: React.FC = () => {
                   onClick={() => scrollToSection('protocol')}
                   calmMode={isMotionDisabled}
                 >
-                  Read Protocol
+                  View Evaluated Data
                 </PillButton>
               </motion.div>
             </div>
           </div>
         </section>
 
-        {/* 4) CREATE BAND (4-PILL ROW) */}
+        {/* 4) CREATE BAND (4-PILL ROW WITH LENIS VELOCITY SKEW) */}
         <section className="bg-white">
-          <ul className="shell flex flex-col gap-3 px-5 py-10 sm:flex-row sm:gap-4 sm:px-8">
+          <ul
+            className="shell flex flex-col gap-3 px-5 py-10 sm:flex-row sm:gap-4 sm:px-8"
+            style={{
+              transform: `skewY(${pillSkewDeg}deg)`,
+              transition: isMotionDisabled ? 'none' : 'transform 120ms ease-out',
+            }}
+          >
             {[
               { label: 'Every', variant: 'light' },
               { label: 'Second', variant: 'accent' },
               { label: 'arrow', variant: 'dark' },
               { label: 'Matters', variant: 'ghost' },
             ].map((pill, idx) => (
-              <motion.li
-                key={pill.label}
-                {...reveal(idx * 120, 28)}
-                className="flex-1"
-              >
+              <motion.li key={pill.label} {...reveal(idx * 120, 28)} className="flex-1">
                 <motion.div
                   whileHover={isMotionDisabled ? undefined : { scale: 1.03 }}
                   transition={{ type: 'spring', stiffness: 300, damping: 18 }}
@@ -815,12 +862,12 @@ export const Landing: React.FC = () => {
           </ul>
         </section>
 
-        {/* 5) 3D STRUCTURAL TWIN & ARCHITECTURAL CARDS (#architecture) */}
+        {/* 5) 3D STRUCTURAL TWIN & INDIVIDUAL INTERACTIVE 3D WING CARDS (#architecture) */}
         <section id="architecture" className="bg-white">
           <div className="shell px-5 pb-20 pt-10 sm:px-8 lg:pb-28">
             <div className="flex flex-col items-center gap-4 text-center">
               <Eyebrow className="rounded-full border border-[#e6e5e2] px-4 py-1.5">
-                3D Building Twin
+                Refined 3D Office Twin
               </Eyebrow>
               <motion.h2
                 {...reveal(120, 20)}
@@ -830,20 +877,20 @@ export const Landing: React.FC = () => {
               </motion.h2>
             </div>
 
-            {/* Interactive Clean 3D Wireframe Stage */}
+            {/* Full 3D Refined Office Showcase */}
             <motion.div
               {...reveal(140, 28)}
               className="mt-10 overflow-hidden rounded-[2rem] bg-[#0a0a0a] p-4 text-white ring-1 ring-white/5 sm:p-6"
             >
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-white/55">
                 <span className="font-telemetry uppercase tracking-wider">
-                  BLUE_WIREFRAME_BUILDING.GLB · CLICK A WING BELOW TO FOCUS
+                  REFINED 3D OFFICE MODEL · INTERIOR DESKS, STAIRWELLS &amp; LIVE LIFTS
                 </span>
                 <span className="font-telemetry text-[#cf8047]">
                   ACTIVE WING: {activeWingMesh}
                 </span>
               </div>
-              <div className="h-[22rem] w-full overflow-hidden rounded-[1.25rem] border border-white/10 sm:h-[26rem]">
+              <div className="h-[22rem] w-full overflow-hidden rounded-[1.25rem] border border-white/10 sm:h-[27rem]">
                 <Suspense fallback={null}>
                   <LazyBuilding3DModel
                     modelPath="/models/building.glb"
@@ -851,19 +898,22 @@ export const Landing: React.FC = () => {
                     highlightFloor7
                     theme="dark"
                     calmMode={isMotionDisabled}
+                    scrollProgress={scrollProgress}
+                    scrollVelocity={scrollVelocity}
+                    lazyMountWhenVisible
                   />
                 </Suspense>
               </div>
             </motion.div>
 
-            {/* 4 Black Portfolio-Style Architectural Wing Cards */}
+            {/* 4 Individual Interactive 3D Wing Cards (Replacing Spark Logos) */}
             <ul className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2">
               {WING_CARDS.map((wing, idx) => {
                 const isSelected = activeWingMesh === wing.mesh;
                 return (
                   <motion.li key={wing.mesh} {...reveal(idx * 90, 40)}>
                     <motion.article
-                      whileHover={isMotionDisabled ? undefined : { y: -8, scale: 1.012 }}
+                      whileHover={isMotionDisabled ? undefined : { y: -6 }}
                       transition={{ type: 'spring', stiffness: 260, damping: 22 }}
                       onClick={() => setActiveWingMesh(wing.mesh)}
                       role="button"
@@ -874,38 +924,45 @@ export const Landing: React.FC = () => {
                           setActiveWingMesh(wing.mesh);
                         }
                       }}
-                      className={`group relative min-h-[22rem] cursor-pointer overflow-hidden rounded-[2rem] bg-[#0a0a0a] p-6 text-white ring-1 sm:min-h-[25rem] sm:p-8 ${
-                        isSelected ? 'ring-[#cf8047]' : 'ring-white/5'
+                      className={`group relative flex h-[27rem] cursor-pointer flex-col justify-between overflow-hidden rounded-[2rem] bg-[#0a0a0a] p-6 text-white ring-1 sm:h-[29rem] sm:p-8 ${
+                        isSelected ? 'ring-[#cf8047]' : 'ring-white/10'
                       }`}
                     >
-                      <div className="flex items-center justify-between text-xs uppercase tracking-wider text-white/45">
+                      {/* Top Meta */}
+                      <div className="relative z-10 flex items-center justify-between text-xs uppercase tracking-wider text-white/50">
                         <span>
                           {wing.category} — {wing.year}
                         </span>
-                        <span className="grid h-11 w-11 place-items-center rounded-full bg-white/10 text-white ring-1 ring-white/15 transition-transform duration-300 group-hover:rotate-45 group-hover:scale-105">
+                        <span className="grid h-10 w-10 place-items-center rounded-full bg-white/10 text-white ring-1 ring-white/15 transition-transform duration-300 group-hover:rotate-45 group-hover:scale-105">
                           <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
                         </span>
                       </div>
 
-                      <div className="pointer-events-none absolute inset-0 grid place-items-center">
-                        <div className="flex items-start">
-                          <LogoMark
-                            className={`h-[4.5rem] w-[4.5rem] ${
-                              isSelected ? 'text-[#cf8047]' : 'text-white/90'
-                            }`}
+                      {/* Individual Interactive 3D Wing Viewport */}
+                      <div className="relative my-3 flex-1 overflow-hidden rounded-[1.25rem] border border-white/10 bg-[#0d0d0d]">
+                        <Suspense fallback={null}>
+                          <LazyBuilding3DModel
+                            modelPath="/models/building.glb"
+                            highlightedMeshName={wing.mesh}
+                            highlightFloor7={false}
+                            cameraZoom="wing"
+                            theme="dark"
+                            calmMode={isMotionDisabled}
+                            lazyMountWhenVisible
                           />
-                          <span className="text-xs text-white/55">®</span>
+                        </Suspense>
+                        <div className="pointer-events-none absolute bottom-2.5 left-3 rounded-full bg-[#0a0a0a]/80 px-2.5 py-0.5 font-telemetry text-[10px] text-[#cf8047]">
+                          MOVE POINTER TO INSPECT {wing.mesh}
                         </div>
                       </div>
 
-                      <div className="absolute inset-x-6 bottom-6 sm:inset-x-8 sm:bottom-8">
-                        <h3 className="text-2xl font-medium tracking-[-0.01em] sm:text-3xl">
+                      {/* Bottom Wing Info */}
+                      <div className="relative z-10">
+                        <h3 className="text-xl font-medium tracking-[-0.01em] sm:text-2xl">
                           {wing.name}
                         </h3>
-                        <p className="mt-2 max-w-[28rem] text-sm text-white/60">
-                          {wing.description}
-                        </p>
-                        <div className="mt-5 flex flex-wrap gap-2">
+                        <p className="mt-1.5 text-xs text-white/60">{wing.description}</p>
+                        <div className="mt-3 flex flex-wrap gap-1.5">
                           {wing.tags.map((tag) => (
                             <TagChip key={tag} tone="light">
                               {tag}
@@ -921,19 +978,19 @@ export const Landing: React.FC = () => {
           </div>
         </section>
 
-        {/* 6) BEHAVIOURAL PROTOCOL ROWS (#protocol — HOVER-FILL ROWS) */}
+        {/* 6) TEST-COLLECTED EVALUATION SECTION (#protocol) */}
         <section id="protocol" className="bg-white">
           <div className="shell px-5 py-20 sm:px-8 lg:py-28">
-            <Eyebrow>Protocol &amp; Behavioural Themes</Eyebrow>
+            <Eyebrow>Collected Test Telemetry</Eyebrow>
             <motion.h2
               {...reveal(120, 20)}
-              className="mb-12 mt-5 max-w-[16ch] text-4xl font-semibold tracking-[-0.02em] sm:mb-14 sm:text-5xl"
+              className="mb-12 mt-5 max-w-[18ch] text-4xl font-semibold tracking-[-0.02em] sm:mb-14 sm:text-5xl"
             >
-              What we evaluate
+              What the test actually measures
             </motion.h2>
 
             <ul>
-              {BEHAVIOURAL_ROWS.map((row, idx) => (
+              {EVALUATION_ROWS.map((row, idx) => (
                 <motion.li
                   key={row.num}
                   {...reveal(idx * 80, 24)}
@@ -950,7 +1007,7 @@ export const Landing: React.FC = () => {
                     <h3 className="flex-1 text-2xl font-medium tracking-[-0.01em] sm:text-3xl md:text-4xl">
                       {row.title}
                     </h3>
-                    <p className="hidden max-w-[20rem] text-sm text-[#111111]/55 lg:block">
+                    <p className="hidden max-w-[22rem] text-sm text-[#111111]/60 lg:block">
                       {row.description}
                     </p>
                     <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#0a0a0a] text-white transition-transform duration-300 group-hover:translate-x-[5px] sm:h-12 sm:w-12">
@@ -974,7 +1031,7 @@ export const Landing: React.FC = () => {
                 </h2>
                 <p className="text-sm text-[#111111]/70">
                   Click any floor band on the elevation cutaway. Inside the simulation you can work
-                  directly on the Floor 07 interior cutaway or toggle the live 3D GLB twin at any
+                  directly on the Floor 07 interior cutaway or toggle the refined 3D GLB twin at any
                   moment.
                 </p>
                 <div className="rounded-[1.25rem] border border-[#e6e5e2] bg-white p-4">
@@ -998,24 +1055,27 @@ export const Landing: React.FC = () => {
           </div>
         </section>
 
-        {/* 8) STATS PANEL (BLACK PANEL WITH SCROLL COUNT-UP) */}
-        <section ref={statsRef} className="bg-white">
+        {/* 8) TEST-COLLECTED STATS PANEL (LIVE DATA FROM LOCAL SESSION HISTORY) */}
+        <section className="bg-white">
           <div className="shell px-5 pb-20 sm:px-8 lg:pb-28">
             <motion.div
               {...reveal(80, 36)}
               className="rounded-[2rem] bg-[#0a0a0a] px-6 py-12 text-white sm:px-8 sm:py-16 md:px-16"
             >
-              <Eyebrow tone="light">By the numbers</Eyebrow>
-              <h2 className="mt-4 max-w-[20ch] text-3xl font-medium tracking-[-0.01em] md:text-4xl">
-                Proof in the telemetry, not the guesswork.
+              <Eyebrow tone="light">
+                {latestSession ? 'Collected From Your Latest Test' : 'Test Data Schema'}
+              </Eyebrow>
+              <h2 className="mt-4 max-w-[24ch] text-3xl font-medium tracking-[-0.01em] md:text-4xl">
+                {latestSession
+                  ? `Latest outcome: ${latestSession.outcomeTitle}`
+                  : 'Every figure below comes strictly from your simulation run.'}
               </h2>
 
               <ul className="mt-14 grid grid-cols-2 gap-x-8 gap-y-12 lg:grid-cols-4">
-                {STATS_ITEMS.map((stat, idx) => (
+                {collectedStats.map((stat, idx) => (
                   <motion.li key={stat.label} {...reveal(idx * 90, 20)}>
-                    <div className="font-telemetry text-5xl font-semibold tracking-[-0.02em] sm:text-6xl md:text-7xl">
-                      {Math.round(statsProgress * stat.value)}
-                      {stat.suffix}
+                    <div className="font-telemetry text-3xl font-semibold tracking-[-0.02em] sm:text-5xl">
+                      {stat.value}
                     </div>
                     <div className="mt-3 text-sm text-white/55">{stat.label}</div>
                   </motion.li>
@@ -1026,7 +1086,7 @@ export const Landing: React.FC = () => {
         </section>
       </main>
 
-      {/* 9) FOOTER (BLACK ROUNDED TOP + WATERMARK) */}
+      {/* 9) FOOTER */}
       <footer className="relative overflow-hidden rounded-t-[2rem] bg-[#0a0a0a] text-white">
         <div className="shell relative z-10 px-5 pb-10 pt-20 sm:px-8 lg:pt-24">
           <div className="flex flex-col justify-between gap-8 border-b border-white/10 pb-16 lg:flex-row lg:items-end">
@@ -1072,19 +1132,21 @@ export const Landing: React.FC = () => {
                 </li>
                 <li>
                   <button onClick={() => scrollToSection('protocol')} className="hover:text-white cursor-pointer">
-                    Protocol
+                    Evaluated Data
                   </button>
                 </li>
               </ul>
             </div>
 
             <div>
-              <div className="mb-3 text-xs uppercase tracking-wider text-white/40">Themes</div>
-              <ul className="space-y-2 text-sm text-white/60">
-                <li>15-Second Silence</li>
-                <li>Authority Bias</li>
-                <li>Bystander Effect</li>
-                <li>Personal Responsibility</li>
+              <div className="mb-3 text-xs uppercase tracking-wider text-white/40">
+                Collected Fields
+              </div>
+              <ul className="space-y-2 font-telemetry text-xs text-white/60">
+                <li>initialResponseTimeSeconds</li>
+                <li>inspectedObjectIds</li>
+                <li>authorityCompliance</li>
+                <li>decisionHistory</li>
               </ul>
             </div>
 
@@ -1147,7 +1209,7 @@ export const Landing: React.FC = () => {
                 {[
                   { label: 'Overview', action: () => scrollToSection('home') },
                   { label: '3D Structural Twin', action: () => scrollToSection('architecture') },
-                  { label: 'Behavioural Protocol', action: () => scrollToSection('protocol') },
+                  { label: 'Evaluated Test Data', action: () => scrollToSection('protocol') },
                   { label: 'Sector FL-07 Elevation', action: () => scrollToSection('elevation') },
                   {
                     label: 'Begin Simulation',
